@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>SoundCloud Mini Player</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://w.soundcloud.com/player/api.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #121212;
+            --card-color: #181818;
+            --text-primary: #ffffff;
+            --text-secondary: #b3b3b3;
+            --accent-color: #ff5500; /* SoundCloud Orange */
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        /* Скрываем iframe SoundCloud, но оставляем его в DOM */
+        #sc-widget {
+            opacity: 0;
+            pointer-events: none;
+            position: absolute;
+            height: 1px;
+            width: 1px;
+            z-index: -1;
+        }
+
+        .player-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        .album-art {
+            width: 250px;
+            height: 250px;
+            background-color: #333;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            background-size: cover;
+            background-position: center;
+        }
+
+        .track-title {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 5px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 90%;
+        }
+
+        .track-artist {
+            color: var(--text-secondary);
+            font-size: 14px;
+            margin-bottom: 30px;
+        }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        .btn-control {
+            background: none;
+            border: none;
+            color: var(--text-primary);
+            font-size: 24px;
+            cursor: pointer;
+        }
+
+        .btn-play {
+            width: 60px;
+            height: 60px;
+            background-color: var(--text-primary);
+            color: #000;
+            border-radius: 50%;
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .progress-container {
+            width: 100%;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        input[type=range] {
+            flex: 1;
+            -webkit-appearance: none;
+            height: 4px;
+            background: #4d4d4d;
+            border-radius: 2px;
+            outline: none;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            background: var(--text-primary);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .time-text { font-size: 12px; color: var(--text-secondary); width: 40px; }
+
+        .playlist {
+            flex: 1;
+            overflow-y: auto;
+            margin-top: 10px;
+            border-top: 1px solid #333;
+            padding-top: 10px;
+        }
+
+        .playlist-item {
+            display: flex;
+            align-items: center;
+            padding: 10px;
+            cursor: pointer;
+            border-radius: 5px;
+            border-bottom: 1px solid #222;
+        }
+
+        .playlist-item:hover { background-color: var(--card-color); }
+        .playlist-item.active { color: var(--accent-color); }
+        .item-info { margin-left: 10px; text-align: left; overflow: hidden; }
+        .item-title { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+    </style>
+</head>
+<body>
+
+    <iframe id="sc-widget" src="https://w.soundcloud.com/player/?url=https://soundcloud.com/marshmellomusic/alone&auto_play=false&show_artwork=false" scrolling="no" frameborder="no" allow="autoplay"></iframe>
+
+    <div class="player-container">
+        <div class="album-art" id="cover" style="background-image: url('https://placehold.co/400x400/111/FFF?text=Loading...');"></div>
+        <div class="track-title" id="title">Загрузка...</div>
+        <div class="track-artist" id="artist">SoundCloud</div>
+
+        <div class="progress-container">
+            <span class="time-text" id="currTime">0:00</span>
+            <input type="range" id="progress" value="0" min="0" max="100">
+            <span class="time-text" id="durTime">0:00</span>
+        </div>
+
+        <div class="controls">
+            <button class="btn-control" onclick="prevTrack()"><i class="fas fa-step-backward"></i></button>
+            <button class="btn-control btn-play" onclick="togglePlay()" id="playBtn"><i class="fas fa-play"></i></button>
+            <button class="btn-control" onclick="nextTrack()"><i class="fas fa-step-forward"></i></button>
+        </div>
+    </div>
+
+    <div class="playlist" id="playlist"></div>
+
+    <script>
+        // Инициализация Telegram
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        // === ВАШИ ТРЕКИ ИЗ SOUNDCLOUD ===
+        // Просто вставьте ссылки на страницы треков
+        const tracks = [
+            {
+                url: "https://soundcloud.com/marshmellomusic/alone",
+                title: "Alone",
+                artist: "Marshmello",
+                cover: "https://i1.sndcdn.com/artworks-000162597765-z2557x-t500x500.jpg"
+            },
+            {
+                url: "https://soundcloud.com/octobersveryown/drake-gods-plan",
+                title: "God's Plan",
+                artist: "Drake",
+                cover: "https://i1.sndcdn.com/artworks-000290539956-8316v5-t500x500.jpg"
+            },
+            {
+                url: "https://soundcloud.com/postmalone/rockstar-feat-21-savage",
+                title: "rockstar",
+                artist: "Post Malone",
+                cover: "https://i1.sndcdn.com/artworks-000242898863-ps641d-t500x500.jpg"
+            }
+        ];
+
+        let currentIndex = 0;
+        let isPlaying = false;
+        let duration = 0;
+        
+        // Подключаем API Виджета
+        const widgetIframe = document.getElementById('sc-widget');
+        const widget = SC.Widget(widgetIframe);
+
+        // Элементы UI
+        const titleEl = document.getElementById('title');
+        const artistEl = document.getElementById('artist');
+        const coverEl = document.getElementById('cover');
+        const playBtn = document.getElementById('playBtn');
+        const progressEl = document.getElementById('progress');
+        const currTimeEl = document.getElementById('currTime');
+        const durTimeEl = document.getElementById('durTime');
+        const playlistEl = document.getElementById('playlist');
+
+        // 1. Загрузка трека
+        function loadTrack(index) {
+            const track = tracks[index];
+            
+            // Обновляем UI
+            titleEl.innerText = track.title;
+            artistEl.innerText = track.artist;
+            coverEl.style.backgroundImage = `url(${track.cover})`;
+            
+            // Загружаем в скрытый виджет
+            widget.load(track.url, {
+                auto_play: isPlaying, // Если уже играло, следующий включится сам
+                show_artwork: false,
+                hide_related: true
+            });
+            
+            renderPlaylist();
+        }
+
+        // 2. Управление
+        function togglePlay() {
+            widget.isPaused(function(paused) {
+                if (paused) {
+                    widget.play();
+                    playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+                    isPlaying = true;
+                } else {
+                    widget.pause();
+                    playBtn.innerHTML = '<i class="fas fa-play"></i>';
+                    isPlaying = false;
+                }
+            });
+        }
+
+        function nextTrack() {
+            currentIndex = (currentIndex + 1) % tracks.length;
+            loadTrack(currentIndex);
+            // Кнопка переключится в паузу автоматически, если автоплей сработал
+            if(isPlaying) playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+        }
+
+        function prevTrack() {
+            currentIndex = (currentIndex - 1 + tracks.length) % tracks.length;
+            loadTrack(currentIndex);
+            if(isPlaying) playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+        }
+
+        // 3. События от SoundCloud (когда музыка играет)
+        widget.bind(SC.Widget.Events.READY, function() {
+            console.log('Ready');
+            // Получаем длительность
+            widget.getDuration(function(dur) {
+                duration = dur;
+                durTimeEl.innerText = formatTime(dur);
+            });
+        });
+
+        widget.bind(SC.Widget.Events.PLAY, function() {
+            isPlaying = true;
+            playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+        });
+
+        widget.bind(SC.Widget.Events.PAUSE, function() {
+            isPlaying = false;
+            playBtn.innerHTML = '<i class="fas fa-play"></i>';
+        });
+
+        widget.bind(SC.Widget.Events.FINISH, function() {
+            nextTrack(); // Автопереключение
+        });
+
+        widget.bind(SC.Widget.Events.PLAY_PROGRESS, function(data) {
+            // data.currentPosition - текущее время в мс
+            // data.relativePosition - процент (0.0 - 1.0)
+            const time = data.currentPosition;
+            currTimeEl.innerText = formatTime(time);
+            
+            // Обновляем ползунок (0-100)
+            progressEl.value = (time / duration) * 100;
+        });
+
+        // Перемотка пальцем
+        progressEl.addEventListener('input', (e) => {
+            const percent = e.target.value; // 0-100
+            const seekTo = (duration * percent) / 100;
+            widget.seekTo(seekTo);
+        });
+
+        // Вспомогательные функции
+        function formatTime(ms) {
+            const minutes = Math.floor(ms / 60000);
+            const seconds = ((ms % 60000) / 1000).toFixed(0);
+            return minutes + ":" + (seconds < 10 ? '0' : '') + seconds;
+        }
+
+        function renderPlaylist() {
+            playlistEl.innerHTML = '';
+            tracks.forEach((track, index) => {
+                const div = document.createElement('div');
+                div.className = `playlist-item ${index === currentIndex ? 'active' : ''}`;
+                div.onclick = () => {
+                    currentIndex = index;
+                    isPlaying = true; // При клике по списку начинаем играть
+                    loadTrack(index);
+                };
+                div.innerHTML = `
+                    <div style="font-weight:bold; width: 20px;">${index + 1}</div>
+                    <div class="item-info">
+                        <div class="item-title">${track.title}</div>
+                        <div class="item-artist">${track.artist}</div>
+                    </div>
+                `;
+                playlistEl.appendChild(div);
+            });
+        }
+
+        // Старт (просто подгружаем инфо, не играем)
+        loadTrack(currentIndex);
+    </script>
+</body>
+</html>
